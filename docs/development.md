@@ -1,4 +1,4 @@
-# Hướng dẫn phát triển (Development Guide — Linux)
+# Hướng dẫn phát triển & Vận hành (Linux)
 
 ## 1. Yêu cầu môi trường
 
@@ -6,58 +6,98 @@
 |---|---|---|
 | Node.js / npm | `>= 24.0` / `>= 11.0` | `node -v && npm -v` |
 | Python / `uv` | `>= 3.12` (khuyến nghị `3.14`) / `uv` | `python3 --version && uv --version` |
-| Docker & Compose | Docker Engine + Compose v2/v5 | `docker compose version` |
+| Docker & Compose | Docker Engine + Compose v2 | `docker compose version` |
 | GNU Make | `>= 4.0` | `make --version` |
-| Spotify Desktop | Bản `.deb` (apt), **không dùng Snap** | `dpkg -l \| grep spotify-client` |
-| Spicetify CLI | `>= 2.46` | `spicetify --version` |
+| Spotify Desktop | Bản `.deb` (APT), **không dùng Snap** | `which spotify` (`/usr/bin/spotify`) |
+| Spicetify CLI | `>= 2.46` | `~/.spicetify/spicetify --version` |
+| `cloudflared` | Mới nhất (trên máy Server) | `cloudflared --version` |
 
-## 2. Khởi tạo lần đầu
+---
 
-```bash
-# Kiểm tra toàn bộ công cụ
-make doctor
+## 2. Chuyển Spotify từ Snap sang bản APT (Linux)
 
-# Tạo .env từ .env.example và cài dependencies JS + Python
-make init
-
-# Bật MySQL 8.4 (địa chỉ 127.0.0.2:3306) và chạy migration đầu tiên
-make db-up
-make db-migrate
-```
-
-## 3. Chạy dịch vụ phát triển (mỗi dịch vụ 1 terminal)
+Bản Snap của Spotify gắn hệ thống tệp chỉ đọc (squashfs) nên Spicetify không vá được. Dùng script có sẵn trong repo:
 
 ```bash
-# Terminal 1 — Backend FastAPI (http://127.0.0.1:4000, Swagger tại /docs)
-make dev-api
-
-# Terminal 2 — Web Next.js (http://localhost:3000)
-make dev-web
-
-# Terminal 3 — Build & cài Custom App vào Spotify Desktop
-make apply-spicetify
+./infra/scripts/install-spotify-apt.sh
 ```
 
-## 4. Làm việc với Migration (Alembic)
+Sau khi cài xong:
+1. Mở Spotify bản APT và đăng nhập tài khoản 1 lần (tạo `~/.config/spotify/prefs`).
+2. Chạy backup và gắn Extension:
+   ```bash
+   ~/.spicetify/spicetify backup apply
+   ST_API_BASE_URL=https://spotify.vtdat.com make apply-spicetify
+   ```
+
+---
+
+## 3. Chạy phát triển cục bộ (Local Dev)
 
 ```bash
-# Tạo migration mới sau khi sửa db/src/spotify_translate_db/models.py
-make db-revision msg="mo_ta_thay_doi"
-
-# Áp dụng migration lên MySQL
-make db-migrate
+make doctor          # Kiểm tra toàn bộ công cụ & .env
+make init            # Tạo .env từ .env.example và cài deps (npm + uv)
+make db-up           # Bật MySQL 8.4 local
+make db-migrate      # Áp dụng Alembic migration mới nhất
 ```
 
-## 5. Xử lý lỗi thường gặp trên Linux
+Mở terminal riêng cho từng tiến trình:
 
-- **Spotify cài bằng `apt` mở lên tự thoát ngay (`exit 1`)**: Thường do file `SingletonLock` trong `~/.cache/spotify/` lưu hostname cũ. Xóa 3 file lock rồi mở lại:
+```bash
+make dev-api         # FastAPI tại http://127.0.0.1:4000 (Swagger: /docs)
+make dev-web         # Next.js tại http://localhost:3000
+make apply-spicetify # Build & cài Extension vào Spotify Desktop
+```
+
+Chạy kiểm tra toàn dự án trước khi commit:
+
+```bash
+make check           # ESLint, Ruff, tsc (3 workspace), pytest, node --test, esbuild
+```
+
+---
+
+## 4. Vận hành Server Production (`https://spotify.vtdat.com`)
+
+Trên máy Server, các dịch vụ chạy bằng `systemd --user` (`spotify-translate-api`, `spotify-translate-web`, `spotify-translate-cloudflared`) và dùng chung MySQL 8.4 (`vsico-zalo-mysql` tại `127.0.0.1:3306`, database `spotify_translate`).
+
+```bash
+spotify-on           # Bật API (:4000), Web (:3200) và Cloudflare Tunnel
+spotify-on --build   # Rebuild Extension + Web Studio rồi khởi động lại
+spotify-status       # Xem trạng thái Docker MySQL, 3 service systemd và HTTP status
+spotify-logs         # Xem log tổng hợp (hoặc: spotify-logs api | web | tunnel)
+spotify-restart      # Restart nhanh API, Web và Tunnel
+spotify-off          # Dừng API, Web, Tunnel (KHÔNG tắt container MySQL dùng chung)
+```
+
+Sao lưu & khôi phục MySQL (đọc `MYSQL_CONTAINER` từ `.env`):
+
+```bash
+make db-dump         # Xuất ra db/dumps/spotify_translate_latest.sql
+make db-restore      # Nạp lại từ db/dumps/spotify_translate_latest.sql
+```
+
+---
+
+## 5. Kết nối từ thiết bị khác
+
+- **Trình duyệt (Laptop / PC / iPhone)**: Mở **`https://spotify.vtdat.com`** → nhập `APP_ACCESS_TOKEN` 1 lần vào modal đăng nhập.
+- **Spotify Desktop trên Laptop / PC khác**:
+  - Vào tab **Quản lý Server** trên `https://spotify.vtdat.com` → copy lệnh 1 dòng (Linux/macOS hoặc Windows PowerShell) để tải trực tiếp `spotify-translate.js` và `spicetify apply`.
+  - Mở Spotify → Lyrics (`🎤`) → bấm **⚙** → dán `APP_ACCESS_TOKEN` → **Kiểm tra & Lưu**.
+  - Lưu ý: `spicetify` **không chạy ngầm** — chỉ cần chạy 1 lần lúc cài hoặc khi app Spotify tự cập nhật phiên bản mới.
+
+---
+
+## 6. Xử lý lỗi thường gặp trên Linux
+
+- **Spotify APT mở lên tự thoát (`exit 1`)**: Xóa file lock cũ rồi mở lại:
   ```bash
   rm -f ~/.cache/spotify/SingletonLock ~/.cache/spotify/SingletonSocket ~/.cache/spotify/SingletonCookie
   ```
-- **Spicetify không ghi được vào `/usr/share/spotify`**:
+- **Spotify mất giao diện sau khi tự cập nhật phiên bản mới**:
   ```bash
-  sudo chmod a+wr /usr/share/spotify
-  sudo chmod a+wr /usr/share/spotify/Apps -R
+  sudo chmod a+wr /usr/share/spotify && sudo chmod a+wr /usr/share/spotify/Apps -R
+  ~/.spicetify/spicetify backup apply
   ```
-- **Mở DevTools trong Spotify để debug Custom App**: Chạy `spicetify enable-devtools`, sau đó bấm `Ctrl + Shift + I` trong cửa sổ Spotify.
-- **Docker daemon chưa chạy**: Chạy `sudo systemctl start docker` trước khi gọi `make db-up`.
+- **Spotify trên Laptop không đăng nhập / không tải nhạc khi bật song song nhiều VPN (WARP + Tailscale)**: Tắt 1 VPN gây đụng DNS (ví dụ `warp-cli disconnect`) rồi bấm `Ctrl + Shift + R` trong Spotify. Dự án Spotify Translate chỉ dùng HTTPS bình thường qua `https://spotify.vtdat.com`, không yêu cầu VPN hay Tailscale.

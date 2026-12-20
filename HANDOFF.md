@@ -1,9 +1,9 @@
 # Tài liệu bàn giao dự án — Spotify Translate
 
-- **Ngày bàn giao**: `2026-12-20`
+- **Ngày cập nhật**: `2026-12-20`
 - **Phiên bản**: `0.1.0` ([`VERSION`](VERSION))
-- **Nhánh hiện tại**: `feat/project-setup`
-- **Mục tiêu bàn giao**: Chuyển toàn bộ **Backend (FastAPI) + AI (Gemini) + MySQL + Web quản lý (Next.js)** lên **Server**; máy cá nhân chỉ chạy **Spotify Desktop + Spicetify Extension** và gọi trực tiếp API từ Server.
+- **Nhánh hiện tại**: `feat/deloy`
+- **Trạng thái triển khai**: **ĐÃ DEPLOY LIVE** tại **`https://spotify.vtdat.com`** (Cloudflare Tunnel + `systemd --user` + MySQL 8.4 `vsico-zalo-mysql` cổng `3306`). Máy cá nhân/Laptop chỉ cần Spotify Desktop + Spicetify Extension kết nối qua HTTPS + Bearer Token.
 
 ---
 
@@ -17,8 +17,9 @@
 | **GĐ 3 — Pinyin** | Gói dùng chung [`packages/romanization`](packages/romanization/src/index.ts) dùng `pinyin-pro@3.29.5` (có dấu thanh, giữ dấu câu & nội dung không phải chữ Hán; `3/3` test pass). | Hoàn thành |
 | **GĐ 4 — Gemini AI & Cache MySQL** | SDK `google-genai@3.11.1` (model mặc định **`gemini-3.5-flash-lite`**), structured JSON output, validate 1-1 ID dòng, retry 429/5xx, dịch song song 2 ngôn ngữ (`/batch`), lưu từng dòng vào `translation_lines` (bảo toàn `is_manual_edit=True`), hỗ trợ `cache_only: true`. | Hoàn thành |
 | **Native Spotify Overlay (`🎤`)** | Chuyển sang **Spicetify Extension thuần** (`spotify-translate.js`, đã gỡ icon `文A` góc trên trái, giữ nguyên `marketplace`). Thanh điều khiển **3 chế độ**: `AI: Tự động` \| `Chỉ đã lưu` \| `Tắt` + nút `Dịch bài này` khi miss cache. | Hoàn thành |
-| **GĐ 5 — Web quản lý thư viện** | Next.js `16.5.3` + React `19.3.1` + Tailwind CSS `4.3.3` ([`apps/web`](apps/web/src/features/library/LibraryStudio.tsx)): bố cục split-pane studio, tìm kiếm, lọc trạng thái/ngôn ngữ, xem 3 tầng (có Pinyin), sửa tay từng dòng, dịch bổ sung/dịch lại, xóa bài/bản dịch, modal `+ Thêm bài hát`. | Hoàn thành |
-| **Chuẩn bị đồng bộ Playlist** | Đã tạo bảng `playlists` và `playlist_tracks` (migration `0002_playlists`). Phần API sync + UI tab Playlist ở mục [Backlog](#8-việc-còn-lại-backlog). | Đã xong Schema DB |
+| **GĐ 5 — Web quản lý thư viện** | Next.js `16.5.3` + React `19.3.1` + Tailwind CSS `4.3.3` ([`apps/web`](apps/web/src/features/library/LibraryStudio.tsx)): 3 tab (**Thư viện**, **Playlist**, **Quản lý Server**), `AuthTokenModal`, nhận diện `dat-theme`. | Hoàn thành |
+| **GĐ 6 — Playlist & LRCLIB Auto-Translate** | API `/api/v1/playlists/*` (đồng bộ + dịch từng bài qua LRCLIB), dịch cả Playlist có chọn tốc độ nghỉ (`3s/6s/10s`) & tự chờ hồi quota, khớp cache chéo LRCLIB ↔ Spotify DOM. | Hoàn thành |
+| **GĐ 7 — Server Production & Chống Rate Limit** | Deploy `https://spotify.vtdat.com` qua Cloudflare Tunnel, bộ lệnh `spotify-on/off/status/logs/restart`, RPM Pacer (`10 RPM/model`) + Auto-Fallback (`3.5-flash-lite → 3.1-flash-lite → 2.5-flash-lite`), nút thu gọn toolbar (`Alt+H`) & popover `⚙` trên Spotify Desktop. | Hoàn thành |
 
 ### Hiện trạng dữ liệu MySQL đã export vào source
 File dump đầy đủ (`utf8mb4`, đã bao gồm schema tới `0002_playlists` và toàn bộ dữ liệu thật):
@@ -303,12 +304,9 @@ localStorage.setItem("st:web:access_token", "<APP_ACCESS_TOKEN_TREN_SERVER>");
 
 ---
 
-## 8. Việc còn lại (Backlog)
+## 8. Trạng thái Backlog
 
-1. **Hoàn thiện tính năng thống kê & đồng bộ Playlist Spotify** *(đã xong phần DB schema `0002_playlists`)*:
-   - Viết `backend/src/spotify_translate_api/api/v1/playlists.py` (`POST /api/v1/playlists/sync`, `GET /api/v1/playlists`, `GET /api/v1/playlists/{id}`).
-   - Bổ sung logic đọc `Spicetify.Platform.RootlistAPI.getContents()` + `PlaylistAPI.getPlaylist()` (+ `LibraryAPI.getTracks()` cho Liked Songs) trong `apps/spicetify/src/extension.ts` gửi về `/api/v1/playlists/sync`.
-   - Thêm tab **Playlist Spotify** trên `apps/web` hiển thị tổng số playlist, danh sách bài trong từng playlist và tỷ lệ bài đã dịch trong MySQL.
-2. **Màn hình nhập Token/Cài đặt trên Web (`apps/web`)**: Thêm modal nhập `APP_ACCESS_TOKEN` trực tiếp trên UI thay vì dùng `localStorage.setItem` qua Console khi bật `APP_ENV=production`.
-3. **Đồng bộ `user_settings` qua API (`GET/PUT /api/v1/settings`)**: Cho phép đồng bộ chế độ mặc định và tùy chọn hiển thị giữa Web & Spotify.
-4. **Sao lưu DB định kỳ trên Server**: Thiết lập cronjob chạy `make db-dump` mỗi ngày và lưu bản sao ra ngoài server.
+1. ~~**Hoàn thiện tính năng thống kê & đồng bộ Playlist Spotify**~~ → **ĐÃ HOÀN THÀNH** (kèm tự lấy lời LRCLIB + dịch từng bài / cả Playlist trực tiếp trên Web và khớp cache chéo sang Spotify Desktop).
+2. ~~**Màn hình nhập Token/Cài đặt trên Web (`apps/web`) & Quản lý Server**~~ → **ĐÃ HOÀN THÀNH** (`AuthTokenModal`, `ServerDashboard`, tải `extension.js` + lệnh 1-click nối máy khác).
+3. ~~**Đồng bộ `user_settings` qua API (`GET/PUT /api/v1/settings`)**~~ → **ĐÃ HOÀN THÀNH**.
+4. **Sao lưu DB định kỳ trên Server**: Có thể thiết lập cronjob chạy `make db-dump` mỗi ngày và lưu bản sao ra ngoài server (hoặc dùng nút **Tải sao lưu JSON** ngay trong tab Quản lý Server).

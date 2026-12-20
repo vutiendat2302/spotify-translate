@@ -5,6 +5,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from spotify_translate_api import __version__
 from spotify_translate_api.api.v1.health import router as health_router
+from spotify_translate_api.api.v1.playlists import router as playlists_router
+from spotify_translate_api.api.v1.server import router as server_router
+from spotify_translate_api.api.v1.settings import router as settings_router
 from spotify_translate_api.api.v1.tracks import router as tracks_router
 from spotify_translate_api.api.v1.translations import router as translations_router
 from spotify_translate_api.config import get_settings
@@ -36,6 +39,9 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(health_router)
+    app.include_router(server_router)
+    app.include_router(playlists_router)
+    app.include_router(settings_router)
     app.include_router(tracks_router)
     app.include_router(translations_router)
     return app
