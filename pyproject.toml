@@ -1,0 +1,36 @@
+[project]
+name = "spotify-translate-python"
+version = "0.1.0"
+description = "Python workspace for Spotify Translate (backend, ai, db)."
+requires-python = ">=3.12"
+dependencies = [
+    "spotify-translate-ai",
+    "spotify-translate-api",
+    "spotify-translate-db",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.14.0",
+]
+
+[tool.uv.workspace]
+members = ["backend", "ai", "db"]
+
+[tool.uv.sources]
+spotify-translate-ai = { workspace = true }
+spotify-translate-api = { workspace = true }
+spotify-translate-db = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "ai/tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend/src", "backend/tests", "ai/src", "ai/tests", "db/src", "db/alembic"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

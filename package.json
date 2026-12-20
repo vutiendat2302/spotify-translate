@@ -1,0 +1,31 @@
+{
+  "name": "spotify-translate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Spotify lyrics extension for synchronized lyrics, Chinese Pinyin, and AI-powered translations.",
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=@spotify-translate/web run dev",
+    "build:web": "npm --workspace=@spotify-translate/web run build",
+    "lint:web": "npm --workspace=@spotify-translate/web run lint",
+    "typecheck:web": "npm --workspace=@spotify-translate/web run typecheck",
+    "build:spicetify": "npm --workspace=@spotify-translate/spicetify run build",
+    "typecheck:spicetify": "npm --workspace=@spotify-translate/spicetify run typecheck",
+    "test:spicetify": "npm --workspace=@spotify-translate/spicetify run test",
+    "test:romanization": "npm --workspace=@spotify-translate/romanization run test",
+    "typecheck:romanization": "npm --workspace=@spotify-translate/romanization run typecheck",
+    "install:spicetify": "npm --workspace=@spotify-translate/spicetify run install:local",
+    "dev:api": "uv run uvicorn spotify_translate_api.main:app --reload --host 127.0.0.1 --port 4000",
+    "test:api": "uv run pytest",
+    "db:up": "docker compose --env-file .env -f infra/compose.yaml up -d",
+    "db:down": "docker compose --env-file .env -f infra/compose.yaml down",
+    "db:migrate": "uv run --directory db alembic upgrade head"
+  }
+}
