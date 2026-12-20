@@ -15,9 +15,16 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Spotify Translate — Thư viện bài hát & Bản dịch",
+  title: "Spotify Translate — dat Studio",
   description:
-    "Quản lý danh sách bài hát, xem và chỉnh sửa bản dịch 3 tầng (Lời gốc, Dịch nghĩa, Pinyin) lưu trong MySQL.",
+    "Quản lý danh sách bài hát, playlist Spotify và bản dịch 3 tầng (Lời gốc, Dịch nghĩa, Pinyin) lưu trong MySQL.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/images/logo.png", type: "image/png" },
+    ],
+    apple: "/images/logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -17,9 +17,19 @@ export const DEFAULT_API_BASE_URL =
 const API_URL_STORAGE_KEY = "st:api:base_url";
 const TOKEN_STORAGE_KEY = "st:api:access_token";
 
+export class ApiClientError extends Error {
+  readonly status: number | undefined;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+  }
+}
+
 export function getEffectiveApiBaseUrl(explicit?: string): string {
   if (explicit) {
-    return explicit.replace(/\/+$/, "");
+    return explicit.trim().replace(/\/+$/, "");
   }
   try {
     const saved =
@@ -32,6 +42,52 @@ export function getEffectiveApiBaseUrl(explicit?: string): string {
     // ignore storage errors
   }
   return DEFAULT_API_BASE_URL;
+}
+
+export function setSavedApiBaseUrl(url: string): void {
+  const cleaned = url.trim().replace(/\/+$/, "");
+  try {
+    if (!cleaned || cleaned === DEFAULT_API_BASE_URL) {
+      Spicetify.LocalStorage?.remove(API_URL_STORAGE_KEY);
+      window.localStorage.removeItem(API_URL_STORAGE_KEY);
+    } else {
+      if (Spicetify.LocalStorage) {
+        Spicetify.LocalStorage.set(API_URL_STORAGE_KEY, cleaned);
+      } else {
+        window.localStorage.setItem(API_URL_STORAGE_KEY, cleaned);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSavedAccessToken(): string {
+  try {
+    return (
+      Spicetify.LocalStorage?.get(TOKEN_STORAGE_KEY) ??
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ??
+      ""
+    );
+  } catch {
+    return "";
+  }
+}
+
+export function setSavedAccessToken(token: string): void {
+  const cleaned = token.trim();
+  try {
+    if (!cleaned) {
+      Spicetify.LocalStorage?.remove(TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } else if (Spicetify.LocalStorage) {
+      Spicetify.LocalStorage.set(TOKEN_STORAGE_KEY, cleaned);
+    } else {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export interface TrackDescriptor {
@@ -63,16 +119,22 @@ interface BatchApiResponse {
   >;
 }
 
-export function getSavedAccessToken(): string {
-  try {
-    return (
-      Spicetify.LocalStorage?.get(TOKEN_STORAGE_KEY) ??
-      window.localStorage.getItem(TOKEN_STORAGE_KEY) ??
-      ""
-    );
-  } catch {
-    return "";
-  }
+export interface SyncPlaylistTrackPayload {
+  external_id: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  duration_ms?: number | null;
+  image_url?: string | null;
+}
+
+export interface SyncPlaylistPayload {
+  external_id: string;
+  name: string;
+  description?: string | null;
+  owner_name?: string | null;
+  image_url?: string | null;
+  tracks: SyncPlaylistTrackPayload[];
 }
 
 export function computeLocalPinyinMap(
@@ -86,6 +148,98 @@ export function computeLocalPinyinMap(
     }
   }
   return result;
+}
+
+export async function testServerConnection(
+  baseUrl?: string,
+  token?: string,
+): Promise<{
+  ok: boolean;
+  message: string;
+  trackCount?: number;
+}> {
+  const resolvedUrl = getEffectiveApiBaseUrl(baseUrl);
+  const effectiveToken = token !== undefined ? token.trim() : getSavedAccessToken();
+
+  try {
+    const healthRes = await fetch(`${resolvedUrl}/health`, { method: "GET" });
+    if (!healthRes.ok) {
+      return { ok: false, message: `Server trả lỗi HTTP ${healthRes.status}` };
+    }
+    const healthData = (await healthRes.json()) as { database?: string };
+    if (healthData.database !== "up") {
+      return { ok: false, message: "Server đang chạy nhưng MySQL đang tắt" };
+    }
+
+    const headers: Record<string, string> = {};
+    if (effectiveToken) {
+      headers["Authorization"] = `Bearer ${effectiveToken}`;
+    }
+    const statusRes = await fetch(`${resolvedUrl}/api/v1/server/status`, {
+      method: "GET",
+      headers,
+    });
+    if (statusRes.status === 401) {
+      return { ok: false, message: "Sai hoặc thiếu Access Token (401)" };
+    }
+    if (!statusRes.ok) {
+      return { ok: false, message: `Lỗi xác thực HTTP ${statusRes.status}` };
+    }
+    const statusData = (await statusRes.json()) as {
+      counts?: { tracks?: number };
+      database?: { latency_ms?: number | null };
+    };
+    const trackCount = statusData.counts?.tracks ?? 0;
+    const latency = statusData.database?.latency_ms;
+    return {
+      ok: true,
+      trackCount,
+      message: `Kết nối OK · ${trackCount} bài trong MySQL${latency != null ? ` (${latency}ms)` : ""}`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Không kết nối được server";
+    return {
+      ok: false,
+      message: msg.includes("Failed to fetch")
+        ? `Không kết nối được tới ${resolvedUrl}`
+        : msg,
+    };
+  }
+}
+
+export async function syncPlaylistsToServer(
+  playlists: SyncPlaylistPayload[],
+): Promise<{ synced_playlists: number; synced_tracks: number }> {
+  const resolvedUrl = getEffectiveApiBaseUrl();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const token = getSavedAccessToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${resolvedUrl}/api/v1/playlists/sync`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ playlists }),
+  });
+
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const errJson = (await response.json()) as { detail?: string };
+      if (errJson.detail) detail = errJson.detail;
+    } catch {
+      // ignore json parse error
+    }
+    throw new ApiClientError(detail, response.status);
+  }
+
+  return (await response.json()) as {
+    synced_playlists: number;
+    synced_tracks: number;
+  };
 }
 
 export async function fetchDualLayerTranslations(params: {
@@ -187,7 +341,7 @@ export async function fetchDualLayerTranslations(params: {
     } catch {
       // ignore json parse error
     }
-    throw new Error(detail);
+    throw new ApiClientError(detail, response.status);
   }
 
   const data = (await response.json()) as BatchApiResponse;

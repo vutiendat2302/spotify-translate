@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,6 +13,7 @@ from spotify_translate_api.modules.auth import get_current_user
 from spotify_translate_api.modules.translations.service import (
     TranslationBundle,
     compute_lyrics_hash,
+    find_cross_version_translation,
     get_or_create_translation,
     resolve_track_and_lyric_version,
 )
@@ -201,22 +201,26 @@ def batch_create_or_get_translations(
                 LyricVersion.content_hash == content_hash,
             )
         )
-        if lyric_version is None:
-            return BatchTranslationOut(track_id=track.id, lyric_version_id=None, translations={})
 
         cached_only: dict[str, TranslationOut] = {}
         for target in unique_targets:
-            existing = db.scalar(
-                select(Translation)
-                .options(selectinload(Translation.lines))
-                .where(
-                    Translation.user_id == user.id,
-                    Translation.lyric_version_id == lyric_version.id,
-                    Translation.target_language == target,
-                    Translation.model == provider.model,
+            existing = None
+            if lyric_version is not None:
+                existing = db.scalar(
+                    select(Translation)
+                    .options(selectinload(Translation.lines))
+                    .where(
+                        Translation.user_id == user.id,
+                        Translation.lyric_version_id == lyric_version.id,
+                        Translation.target_language == target,
+                    )
+                    .order_by(Translation.updated_at.desc())
                 )
-            )
-            if existing is not None and len(existing.lines) == len(line_dicts):
+            if (
+                existing is not None
+                and lyric_version is not None
+                and len(existing.lines) == len(line_dicts)
+            ):
                 bundle = get_or_create_translation(
                     db,
                     user=user,
@@ -228,10 +232,21 @@ def batch_create_or_get_translations(
                     force_retranslate=False,
                 )
                 cached_only[target] = _bundle_to_out(bundle, track.id)
+            else:
+                reused = find_cross_version_translation(
+                    db,
+                    user_id=user.id,
+                    track_id=track.id,
+                    target_language=target,
+                    model=provider.model,
+                    lines=line_dicts,
+                )
+                if reused is not None:
+                    cached_only[target] = _bundle_to_out(reused, track.id)
 
         return BatchTranslationOut(
             track_id=track.id,
-            lyric_version_id=lyric_version.id,
+            lyric_version_id=lyric_version.id if lyric_version else None,
             translations=cached_only,
         )
 
@@ -267,8 +282,8 @@ def batch_create_or_get_translations(
                     Translation.user_id == user.id,
                     Translation.lyric_version_id == lyric_version.id,
                     Translation.target_language == target,
-                    Translation.model == provider.model,
                 )
+                .order_by(Translation.updated_at.desc())
             )
             if existing is not None and len(existing.lines) == len(line_dicts):
                 bundle = get_or_create_translation(
@@ -283,36 +298,36 @@ def batch_create_or_get_translations(
                 )
                 cached_results[target] = _bundle_to_out(bundle, track.id)
             else:
-                missing_targets.append(target)
+                reused = find_cross_version_translation(
+                    db,
+                    user_id=user.id,
+                    track_id=track.id,
+                    target_language=target,
+                    model=provider.model,
+                    lines=line_dicts,
+                    target_lyric_version=lyric_version,
+                )
+                if reused is not None:
+                    cached_results[target] = _bundle_to_out(reused, track.id)
+                else:
+                    missing_targets.append(target)
     else:
         missing_targets = list(unique_targets)
 
-    # 2. Execute missing AI calls in parallel (pure network I/O, no cross-thread DB sessions)
+    # 2. Execute missing AI calls sequentially through the RPM pacer to prevent bursts
     ai_responses: dict[str, object] = {}
+    models_used: dict[str, str] = {}
     try:
-        if len(missing_targets) == 1:
-            target = missing_targets[0]
+        for target in missing_targets:
             ai_req = TranslationRequest(
                 target_language=target,
                 source_language=payload.source_language,
                 lines=[LyricInputLine(id=item["id"], text=item["text"]) for item in line_dicts],
             )
             ai_responses[target] = translate_lyrics(ai_req, provider)
-        elif len(missing_targets) > 1:
-            def _call_ai(target: TargetLanguage):
-                ai_req = TranslationRequest(
-                    target_language=target,
-                    source_language=payload.source_language,
-                    lines=[
-                        LyricInputLine(id=item["id"], text=item["text"])
-                        for item in line_dicts
-                    ],
-                )
-                return target, translate_lyrics(ai_req, provider)
-
-            with ThreadPoolExecutor(max_workers=len(missing_targets)) as pool:
-                for target_key, response_obj in pool.map(_call_ai, missing_targets):
-                    ai_responses[target_key] = response_obj
+            models_used[target] = str(
+                getattr(provider, "last_used_model", None) or provider.model
+            )
     except AIRateLimitError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
@@ -323,8 +338,10 @@ def batch_create_or_get_translations(
     # 3. Persist AI results cleanly on the single request DB session
     results: dict[str, TranslationOut] = dict(cached_results)
     if missing_targets:
-        precomputed = _PrecomputedProvider(provider.model, ai_responses)
         for target in missing_targets:
+            precomputed = _PrecomputedProvider(
+                models_used.get(target, provider.model), ai_responses
+            )
             bundle = get_or_create_translation(
                 db,
                 user=user,

@@ -64,6 +64,23 @@ Tài liệu này là quy chuẩn chung cho toàn bộ mã nguồn, Git, API, cơ
 - **Mở / Bước tiếp theo**: ...
 ```
 
+### 2026-12-20 — Triển khai Production Server (`spotify.vtdat.com`), Web Quản lý Server & Playlist LRCLIB, Chống Rate Limit Gemini
+- **Mục tiêu**: Đưa toàn bộ Backend + MySQL + Web lên máy chủ chạy 24/7 tại `https://spotify.vtdat.com` để phục vụ nhiều máy (máy chủ + Laptop + Web di động), hoàn thiện giao diện Web & Spotify Desktop, chuyển Spotify máy chủ từ Snap sang APT và xử lý triệt để lỗi vượt RPM Gemini.
+- **Quyết định đã chốt**:
+  1. **Dùng chung container MySQL `vsico-zalo-mysql` (`127.0.0.1:3306`)** với database riêng `spotify_translate` và user riêng `spotify_user` (đồng bộ với `notion-data` & `website-chan-may`, thêm Data Source vào DataGrip).
+  2. **Một domain HTTPS duy nhất `https://spotify.vtdat.com`** qua Cloudflare Tunnel riêng (`spotify-translate`): route `^/(api|health)(/|$)` sang FastAPI `:4000`, còn lại sang Next.js `:3200`; không expose `/docs` ra ngoài Internet; bảo vệ toàn bộ `/api/v1/*` bằng `APP_ACCESS_TOKEN` 64 ký tự hex.
+  3. **Chống Rate Limit Gemini**: chạy Uvicorn `--workers 1`, thêm bộ điều tiết RPM toàn cục (`GEMINI_MAX_RPM=10`, giãn tối thiểu `4.5s`/request/model, chunk `140` dòng), auto-fallback `gemini-3.5-flash-lite → gemini-3.1-flash-lite → gemini-2.5-flash-lite`, và tra cache độc lập theo model.
+  4. **Dịch trực tiếp Playlist trên Web**: tích hợp LRCLIB (`lrclib.net`) trên Backend + khớp cache chéo giữa `LyricVersion` LRCLIB và Spotify DOM (ngưỡng chuẩn hóa ≥ 80%) để bài đã dịch trên Web dùng lại ngay trên Spotify Desktop.
+  5. **UX Spotify Desktop**: thêm nút `▾ Thu gọn` (phím tắt `Alt+H`) với `<button>` riêng chặn event bubbling để thu gọn thanh công cụ thành pill `● ST ▸` mà vẫn dịch bình thường, kèm popover `⚙` cài đặt Server URL/Token & đồng bộ Playlist.
+  6. **Đồng bộ nhận diện `dat-theme`**: áp logo ngang nền tối và favicon vào Web Studio.
+- **Đã hoàn thành**:
+  - Import đủ dữ liệu MySQL từ laptop (`8` tracks, `13` lyric_versions, `26` translations, `1,106` translation_lines) và gắn DataGrip.
+  - Chuyển Spotify máy chủ sang bản APT + cài Spicetify `2.46.7` + apply extension trỏ `https://spotify.vtdat.com`.
+  - Hoàn thiện API `server`, `playlists` (gồm dịch qua LRCLIB), `settings`, unit tests (`14/14` pytest pass) và Web Studio 3 tab (`Thư viện`, `Playlist`, `Quản lý Server`).
+  - Tạo 3 `systemd --user` services và bộ lệnh `spotify-on`, `spotify-off`, `spotify-status`, `spotify-logs`, `spotify-restart`.
+- **Mở / Bước tiếp theo**:
+  - Thiết lập cronjob sao lưu MySQL định kỳ (`make db-dump`) nếu cần lưu bản sao tự động ra ngoài server.
+
 ### 2026-12-18 — Giai đoạn 2: Lời đồng bộ & Kiến trúc 3 tầng lời
 - **Mục tiêu**: Hiển thị lời đồng bộ theo tiến độ Spotify với mô hình 1 lời gốc + 2 lớp lời phụ cho mọi bài hát.
 - **Quyết định đã chốt**:

@@ -46,11 +46,28 @@ declare global {
     clear: () => void;
   }
 
+  interface SpicetifyPlatformAPI {
+    RootlistAPI?: {
+      getContents: () => Promise<{ items?: unknown[] }>;
+    };
+    PlaylistAPI?: {
+      getPlaylist: (uri: string) => Promise<unknown>;
+    };
+    LibraryAPI?: {
+      getTracks?: (options?: { offset?: number; limit?: number }) => Promise<{
+        items?: unknown[];
+        totalLength?: number;
+      }>;
+    };
+  }
+
   const Spicetify: {
     React: typeof ReactNamespace;
     ReactDOM: unknown;
     Player?: SpicetifyPlayerAPI;
     LocalStorage?: SpicetifyLocalStorageAPI;
+    Platform?: SpicetifyPlatformAPI;
+    showNotification?: (message: string, isError?: boolean, msTimeout?: number) => void;
   };
 }
 

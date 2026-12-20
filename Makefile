@@ -72,7 +72,7 @@ db-revision: ## Tạo file migration mới (ví dụ: make db-revision msg="add_
 db-dump: ## Export toàn bộ MySQL (utf8mb4) ra db/dumps/spotify_translate_latest.sql
 	@mkdir -p db/dumps
 	@set -a && source "$(ENV_FILE)" && set +a && \
-	docker exec spotify-translate-mysql mysqldump \
+	docker exec "$${MYSQL_CONTAINER:-spotify-translate-mysql}" mysqldump \
 		--default-character-set=utf8mb4 \
 		--single-transaction --routines --triggers --hex-blob \
 		-u"$$MYSQL_USER" -p"$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" \
@@ -82,7 +82,7 @@ db-dump: ## Export toàn bộ MySQL (utf8mb4) ra db/dumps/spotify_translate_late
 db-restore: ## Nạp dữ liệu từ db/dumps/spotify_translate_latest.sql vào MySQL container
 	@if [ ! -f "db/dumps/spotify_translate_latest.sql" ]; then echo "Không thấy db/dumps/spotify_translate_latest.sql"; exit 1; fi
 	@set -a && source "$(ENV_FILE)" && set +a && \
-	docker exec -i spotify-translate-mysql mysql \
+	docker exec -i "$${MYSQL_CONTAINER:-spotify-translate-mysql}" mysql \
 		--default-character-set=utf8mb4 \
 		-u"$$MYSQL_USER" -p"$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" \
 		< db/dumps/spotify_translate_latest.sql
