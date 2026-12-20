@@ -1,0 +1,1 @@
+"""Translations business logic module."""

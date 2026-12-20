@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #141413;
+  --bg-surface: #1d1c1a;
+  --bg-elevated: #272522;
+  --border-subtle: #2e2c28;
+  --border-strong: #3f3c36;
+  --ink-primary: #f3efe6;
+  --ink-secondary: #ccc5b8;
+  --ink-muted: #938c80;
+  --accent-emerald: #22c55e;
+  --accent-amber: #e5a93c;
+  --accent-sky: #60a5fa;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans-app), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono-app), ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+}
